@@ -5,10 +5,8 @@ from bson.objectid import ObjectId
 # Connect to MongoDB
 client = MongoClient("mongodb://localhost:27017/")
 
-# Select database
+# Select database and collections
 db = client["library"]
-
-# Select collections
 books = db["books"]
 authors = db["authors"]
 
@@ -18,25 +16,41 @@ def add_book():
     print("\n===== ADD A NEW BOOK =====")
 
     title = input("Enter book title: ")
-    author = input("Enter author name: ")
-    year = int(input("Enter publication year: "))
-    copies = int(input("Enter number of copies: "))
-    ebook_input = input("Is it an ebook? (yes/no): ")
 
-    ebook = ebook_input.lower() == "yes"
+    print("\nAvailable authors:")
+    view_authors()
 
-    book = {
-        "title": title,
-        "author": author,
-        "year": year,
-        "copies": copies,
-        "ebook": ebook
-    }
+    author_id = input("\nEnter the author ID: ")
 
-    result = books.insert_one(book)
+    try:
+        author = authors.find_one({"_id": ObjectId(author_id)})
 
-    print("\nBook added successfully!")
-    print("New book ID:", result.inserted_id)
+        if author is None:
+            print("Author not found! Please add the author first.")
+            return
+
+        year = int(input("Enter publication year: "))
+        copies = int(input("Enter number of copies: "))
+        ebook_input = input("Is it an ebook? (yes/no): ")
+
+        ebook = ebook_input.lower() == "yes"
+
+        book = {
+            "title": title,
+            "author": author["_id"],
+            "year": year,
+            "copies": copies,
+            "ebook": ebook
+        }
+
+        result = books.insert_one(book)
+
+        print("\nBook added successfully!")
+        print("Author:", author["name"])
+        print("New book ID:", result.inserted_id)
+
+    except Exception as e:
+        print("Invalid author ID or input:", e)
 
 
 # READ: Display all books
@@ -44,12 +58,20 @@ def view_books():
     print("\n===== ALL BOOKS =====")
 
     for book in books.find():
+        author = authors.find_one({"_id": book["author"]})
+
+        if author:
+            author_name = author["name"]
+        else:
+            author_name = "Unknown author"
+
         print("\nBook ID:", book["_id"])
         print("Title:", book["title"])
-        print("Author:", book["author"])
-        print("Year:", book["year"])
-        print("Copies:", book["copies"])
-        print("Ebook:", book["ebook"])
+        print("Author:", author_name)
+        print("Year:", book.get("year", "Not provided"))
+        print("Genres:", book.get("genres", "Not provided"))
+        print("Copies:", book.get("copies", "Not provided"))
+        print("Ebook:", book.get("ebook", "Not provided"))
         print("---------------------------")
 
 
@@ -115,21 +137,30 @@ def add_author():
     print("\n===== ADD A NEW AUTHOR =====")
 
     name = input("Enter author name: ")
-    birth_year = int(input("Enter birth year: "))
-    nationality = input("Enter nationality: ")
-    biography = input("Enter short biography: ")
 
-    author = {
-        "name": name,
-        "birth_year": birth_year,
-        "nationality": nationality,
-        "biography": biography
-    }
+    if authors.find_one({"name": name}):
+        print("This author already exists!")
+        return
 
-    result = authors.insert_one(author)
+    try:
+        birth_year = int(input("Enter birth year: "))
+        nationality = input("Enter nationality: ")
+        biography = input("Enter short biography: ")
 
-    print("\nAuthor added successfully!")
-    print("New author ID:", result.inserted_id)
+        author = {
+            "name": name,
+            "birth_year": birth_year,
+            "nationality": nationality,
+            "biography": biography
+        }
+
+        result = authors.insert_one(author)
+
+        print("\nAuthor added successfully!")
+        print("New author ID:", result.inserted_id)
+
+    except ValueError:
+        print("Birth year must be a number.")
 
 
 # READ: Display all authors
@@ -139,9 +170,9 @@ def view_authors():
     for author in authors.find():
         print("\nAuthor ID:", author["_id"])
         print("Name:", author["name"])
-        print("Birth year:", author["birth_year"])
-        print("Nationality:", author["nationality"])
-        print("Biography:", author["biography"])
+        print("Birth year:", author.get("birth_year", "Not provided"))
+        print("Nationality:", author.get("nationality", "Not provided"))
+        print("Biography:", author.get("biography", "Not provided"))
         print("---------------------------")
 
 
@@ -161,7 +192,7 @@ def update_author():
             return
 
         print("Current author:", author["name"])
-        print("Current birth year:", author["birth_year"])
+        print("Current birth year:", author.get("birth_year", "Not provided"))
 
         new_birth_year = int(input("Enter correct birth year: "))
 
@@ -190,14 +221,30 @@ def delete_author():
     author_id = input("Enter the author ID to delete: ")
 
     try:
+        author_object_id = ObjectId(author_id)
+
+        author = authors.find_one({"_id": author_object_id})
+
+        if author is None:
+            print("Author not found!")
+            return
+
+        # Check whether the author has any books
+        book_count = books.count_documents(
+            {"author": author_object_id}
+        )
+
+        if book_count > 0:
+            print("Cannot delete this author!")
+            print("This author still has", book_count, "book(s).")
+            return
+
         result = authors.delete_one(
-            {"_id": ObjectId(author_id)}
+            {"_id": author_object_id}
         )
 
         if result.deleted_count > 0:
             print("Author deleted successfully!")
-        else:
-            print("Author not found!")
 
     except Exception as e:
         print("Invalid author ID:", e)
